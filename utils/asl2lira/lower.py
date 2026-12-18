@@ -204,7 +204,7 @@ class Function:
             )
         for i, value in enumerate(scope.ret):
             builder.output(value, i)
-        snippet = builder.build()
+        snippet = self.ctx.build_snippet(builder)
         self.ctx.snippets.append(snippet)
         return snippet, [_width(value) for value in scope.ret]
 
@@ -263,6 +263,11 @@ class Context:
 
     def define_builtin(self, func: FuncDef) -> None:
         self.builtins[func.name] = Function(self, func)
+
+    def build_snippet(self, builder: SnippetBuilder):
+        for op in builder.operations_map.values():
+            self.collect_op(op)
+        return builder.build()
 
     def collect_op(self, op: "Operation") -> None:
         if op not in self.ops:

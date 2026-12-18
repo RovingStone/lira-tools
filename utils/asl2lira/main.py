@@ -58,14 +58,14 @@ def build_register_files() -> list[arch.RegisterFile]:
         reg_size=Shape(lanes_base=64),
         regs=x_regs,
     )
+    # Use the same scalable factor as the vector statement shapes so the
+    # type checker can compare their widths symbolically.
+    z_shape = Shape(lanes_base=128, lanes_mult="VL_div_128")
     z = arch.RegisterFile(
         name="Z",
         attributes=[],
-        reg_size=Shape(lanes_base=1, lanes_mult="VL"),
-        regs=[
-            arch.Register(f"z{i}", Shape(lanes_base=1, lanes_mult="VL"))
-            for i in range(32)
-        ],
+        reg_size=z_shape,
+        regs=[arch.Register(f"z{i}", z_shape) for i in range(32)],
     )
     return [x, z]
 
@@ -132,17 +132,23 @@ def _is_undef_guard(stmt) -> bool:
 
 
 def _fixed_mask(enc: mra.Encoding, variant: mra.Variant) -> tuple[int, int]:
-    """The (value, mask) pair implied by the variant's fixed field bits."""
-    part = 0
-    mask = 0
+    """Merge the common ASL opcode and the variant-specific field values."""
+    if not re.fullmatch(r"[01x]{32}", enc.opcode):
+        raise ValueError(f"{enc.name}: invalid 32-bit __opcode {enc.opcode!r}")
+    part = int(enc.opcode.replace("x", "0"), 2)
+    mask = int("".join("0" if bit == "x" else "1" for bit in enc.opcode), 2)
     for field in enc.fields:
         pattern = variant.fixed.get(field.name)
         if pattern is None:
             continue
-        value = int(pattern, 2)
-        bits = len(pattern)
-        part |= value << field.pos
-        mask |= ((1 << bits) - 1) << field.pos
+        if len(pattern) != field.width or not re.fullmatch(r"[01]+", pattern):
+            raise ValueError(f"{variant.name}: invalid {field.name} pattern {pattern!r}")
+        field_value = int(pattern, 2) << field.pos
+        field_mask = ((1 << field.width) - 1) << field.pos
+        if (part ^ field_value) & mask & field_mask:
+            raise ValueError(f"{variant.name}: conflicting fixed bits for {field.name}")
+        part |= field_value
+        mask |= field_mask
     return part, mask
 
 
@@ -192,7 +198,7 @@ def _constraint_snippet(
     for cond in conditions[1:]:
         valid = builder.and_(valid, cond)
     builder.output(valid, 0)
-    return store.add(builder.build(), SnippetKind.CONSTRAINT)
+    return store.add(ctx.build_snippet(builder), SnippetKind.CONSTRAINT)
 
 
 _ESIZE_DECL_RE = re.compile(r"esize\s*=\s*8\s*<<\s*UInt\((\w+)\)")
@@ -305,7 +311,7 @@ def _convert_variant_inner(
             operands.append(name)
             operand_sizes.append(value.width)
             decode_builder.output(value, len(operands) - 1)
-    decode_name = store.add(decode_builder.build(), SnippetKind.DECODE)
+    decode_name = store.add(ctx.build_snippet(decode_builder), SnippetKind.DECODE)
 
     constraint_name = _constraint_snippet(ctx, store, enc, variant, guards)
 
@@ -330,7 +336,7 @@ def _convert_variant_inner(
     )
     for stmt in asl.parse_stmts(enc.execute):
         lower.lower_stmt(ctx, scope, stmt)
-    semantic = store.add(sem_builder.build(), SnippetKind.SEMANTIC)
+    semantic = store.add(ctx.build_snippet(sem_builder), SnippetKind.SEMANTIC)
 
     part, mask = _fixed_mask(enc, variant)
     encoding = arch.InstructionEncoding(
