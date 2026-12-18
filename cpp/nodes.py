@@ -7,8 +7,8 @@ from lib.nodes import (
     Input,
     NodeImpl,
     Op,
-    ReadReg,
     Output,
+    ReadReg,
     WriteReg,
 )
 from lib.operand import Variable
@@ -28,7 +28,16 @@ def decl(var: Variable) -> str:
 
 @NodeImpl.serves(Const)
 def _const(node: Const) -> str:
-    return f"{_cpp_type(node.var)} {node.var} = {node.value};"
+    base = 0 if node.value.startswith(("0x", "0b")) else 10
+    value = int(node.value, base) % (1 << node.var.width)
+    if value.bit_length() > 64:
+        high, low = divmod(value, 1 << 64)
+        literal = f"(uint128_t{{{high}ULL}} << 64 | {low}ULL)"
+    elif value.bit_length() == 64:
+        literal = f"{value}ULL"
+    else:
+        literal = str(value)
+    return f"{_cpp_type(node.var)} {node.var} = {literal};"
 
 
 @NodeImpl.serves(DynConst)
@@ -71,4 +80,8 @@ def _env_call(node: EnvCall) -> str:
 
 @NodeImpl.serves(Output)
 def _output(node: Output) -> str:
-    return f"return {node.value};"
+    if not node.values:
+        return "return;"
+    if len(node.values) == 1:
+        return f"return {node.values[0]};"
+    return f"return {{{', '.join(map(str, node.values))}}};"

@@ -8,6 +8,14 @@
 
 namespace prot::decoder {
   std::optional<prot::isa::Instruction> decode(const prot::isa::Word machInst);
+{% if features %}
+  struct DecodeOptions {
+{%- for name in features.values() %}
+    bool {{ name }} = false;
+{%- endfor %}
+  };
+  std::optional<prot::isa::Instruction> decode(const prot::isa::Word machInst, DecodeOptions options);
+{% endif %}
 } // namespace prot::decoder
 
 #endif // GENERATED_LIRA_DECODER_HH_INCLUDED

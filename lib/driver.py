@@ -1,5 +1,6 @@
 # lib/driver.py
 
+from functools import cached_property
 from pathlib import Path
 from typing import Dict, List
 
@@ -17,10 +18,19 @@ class Driver:
         self.arch = read_arch(ir_path)
         self.index = build_arch_index(self.arch)
 
-        self.reg_files = RegFileRegistry.from_arch(self.arch)
-        self.interfaces = InterfacesRegistry.from_arch(self.arch)
+    @cached_property
+    def reg_files(self) -> RegFileRegistry:
+        return RegFileRegistry.from_arch(self.arch)
 
-        self.insts = self.process_instrs(self.arch.instructions)
+    @cached_property
+    def interfaces(self) -> InterfacesRegistry:
+        return InterfacesRegistry.from_arch(self.arch)
+
+    @cached_property
+    def insts(self) -> List[Instruction]:
+        # Execution consumers need register models and lowered semantic bodies.
+        # Decoder generation reads the architecture's encoding snippets directly.
+        return self.process_instrs(self.arch.instructions)
 
     def process_instrs(self, insns) -> List[Instruction]:
         insts = list()

@@ -8,25 +8,25 @@
 
 namespace prot::isa {
   using Word = uint32_t;
-  using Addr = uint32_t;
+  using Addr = {{ addr_type }};
 
   enum class Opcode : uint32_t {
 {%- for inst in insts %}
-  k{{ inst.name }},
+  k{{ inst.name|upper }},
 {%- endfor %}
   };
 
   struct Instruction {
     Opcode m_opc;
-{%- for i in range(num_operands) %}
-    uint32_t operand{{ i }};
+{%- for type in operand_types %}
+    {{ type }} operand{{ loop.index0 }};
 {%- endfor %}
   };
 
   inline constexpr std::size_t getILen(Opcode opc) {
     switch (opc) {
 {%- for inst in insts %}
-    case Opcode::k{{ inst.name }}: return {{ inst.ilen }};
+    case Opcode::k{{ inst.name|upper }}: return {{ inst.encoding.encoded_size // 8 }};
 {%- endfor %}
     default: return 4;
     }
@@ -35,7 +35,7 @@ namespace prot::isa {
   inline constexpr bool isTerminator(Opcode opc) {
     switch (opc) {
 {%- for inst in insts %}
-    case Opcode::k{{ inst.name }}: return {{ "true" if inst.name in terminators else "false" }};
+    case Opcode::k{{ inst.name|upper }}: return {{ "true" if inst.name in terminators else "false" }};
 {%- endfor %}
     default: return false;
     }

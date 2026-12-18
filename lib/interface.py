@@ -40,6 +40,7 @@ class Interface(ABC):
 
 class NonImplemented(Interface):
     def __call__(self, inputs: List[Variable], out: Optional[Variable] = None) -> str:
+        logger.warning("no implementation for environment function '%s'", self.name)
         return "// Non Implemented"
 
 
@@ -60,10 +61,6 @@ class InterfacesRegistry:
                 else:
                     reg._map[func.name] = interface_cls(func)
             else:
-                logger.warning(
-                    "no interface registered for env function '%s'; falling back to 'NonImplemented'",
-                    func.name,
-                )
                 reg._map[func.name] = NonImplemented(func)
 
         for name in cls.registry:

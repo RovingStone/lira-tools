@@ -2,33 +2,40 @@
 
 #include "decoder.hh"
 #include "base_ops.hh"
+#include <tuple>
 
 namespace prot::decoder {
 using namespace prot::isa;
 
-{{ ctx.declaration }}
 namespace {
-{% for func in funcs.values() %}
+{{ ctx.declaration }}
+{% for func in ctx.funcs.values() %}
 {{ func.definition }}
 {% endfor %}
 } // namespace
 
+{% if ctx.features %}
 std::optional<Instruction> decode(const Word machInst) {
-  Instruction insn{};
-{% for inst in insts %}
-{% if not loop.first %}
+  return decode(machInst, {});
+}
 
+std::optional<Instruction> decode(const Word machInst, DecodeOptions options) {
+{% else %}
+std::optional<Instruction> decode(const Word machInst) {
 {% endif %}
-{% set encoding = inst.base.encoding %}
-  if ({{ constraints[inst.constraint_decode](ctx.initializer(encoding), mach) }}) {
-{%- for name in inst.decode_snippet %}
-    {{ isa.operand(loop.index0) }} = {{ decodes[name](mach) }};
+{% for inst in insts %}
+{% set encoding = inst.encoding %}
+  if (const auto ctx = {{ ctx.initializer(encoding) }};
+      (machInst & ctx.const_mask) == ctx.const_encoding_part{% if encoding.constraint_decode %}
+      && {{ ctx.decode_word(encoding.constraint_decode) }}{% endif %}) {
+    Instruction insn{};
+{%- for line in ctx.operand_assignments(inst) %}
+    {{ line }}
 {%- endfor %}
-    insn.m_opc = Opcode::k{{ inst.name }};
+    insn.m_opc = Opcode::k{{ inst.name.upper() }};
     return insn;
   }
 {% endfor %}
-
   return std::nullopt;
 }
 

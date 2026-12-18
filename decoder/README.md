@@ -32,5 +32,22 @@ cmake --build build/Default-Release --target gen-decoder
 
 ```bash
 cmake --preset Default-Release
-cmake --build build/Default-Release --target build-decoder
+cmake --build build/Default-Release --target decoder
 ```
+
+### AArch64
+
+The ASL converter supports scalar add/subtract, shifted logical instructions
+and SVE vector add. To build the decoder directly from the Arm MRA input:
+
+```bash
+cmake -S . -B build/a64 -DARCH_TARGET=AArch64 -DARCH_SOURCE=ASL
+cmake --build build/a64 --target decoder
+```
+
+To decode from a prebuilt or optimized LIRA architecture, configure a separate
+build with `-DLIRA_IR_FILE=/absolute/path/to/optimized.yaml` in place of
+`-DARCH_SOURCE=ASL`. Either build accepts `-DCPM_LIRA_SOURCE=/path/to/lira-api`.
+
+The one-argument decoder uses the baseline AArch64 feature set. Enable SVE for
+an individual decode with `prot::decoder::decode(word, {.sve = true})`.

@@ -23,7 +23,7 @@ where = ["."]
 include = ["lib*", "cpp*", "interpreter*", "encoder*", "decoder*", "utils*"]
 
 [tool.pytest.ini_options]
-testpaths = ["cpp/tests"]
+testpaths = ["cpp/tests", "utils/asl2lira/tests"]
 pythonpath = ["."]
 
 [tool.setuptools.package-data]

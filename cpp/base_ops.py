@@ -28,6 +28,7 @@ from lira.ir_ops import (
     RemS,
     RemU,
     Reverse,
+    Ror,
     Select,
     Sge,
     Sgt,
@@ -70,8 +71,62 @@ def _out_type(op: Operation) -> str:
     return OperandType.gen(op.outputs[0])
 
 
+def _mask(width: int) -> str:
+    if width <= 64:
+        return f"0x{(1 << width) - 1:x}ULL"
+    return f"(~uint128_t{{0}} >> {128 - width})"
+
+
+def _result(op: Operation, expression: str) -> str:
+    # Conversion to a native unsigned type truncates on return. bool instead
+    # tests for nonzero, and non-native widths have extra storage bits.
+    width = op.outputs[0]
+    if width == 1 or OperandType.bits(width) != width:
+        expression = f"({expression}) & {_mask(width)}"
+    return f"return {expression};\n"
+
+
+def _unsigned_arg(width: int) -> str:
+    # Avoid signed integer promotion on arithmetic using uint8_t/uint16_t.
+    return "uint32_t{arg0}" if width < 32 else "arg0"
+
+
+def _lsl(op: Operation) -> str:
+    width = op.inputs[0]
+    return f"if (arg1 >= {width}) return 0;\n" + _result(
+        op, f"{_unsigned_arg(width)} << arg1"
+    )
+
+
+def _lsr(op: Operation) -> str:
+    return f"return arg1 >= {op.inputs[0]} ? 0 : arg0 >> arg1;\n"
+
+
+def _asr(op: Operation) -> str:
+    width = op.inputs[0]
+    # Fill vacated bits from the logical sign bit (which may be below the
+    # C++ storage type's sign bit). Cap the shift before doing it in C++.
+    return f"""const auto shift = arg1 >= {width} ? {width - 1} : arg1;
+const auto mask = {_mask(width)};
+const auto sign = mask ^ (mask >> 1);
+return (arg0 >> shift) | ((arg0 & sign) ? mask ^ (mask >> shift) : 0);
+"""
+
+
+def _ror(op: Operation) -> str:
+    width = op.inputs[0]
+    return f"const auto shift = arg1 % {width};\nif (!shift) return arg0;\n" + _result(
+        op, f"(arg0 >> shift) | ({_unsigned_arg(width)} << ({width} - shift))"
+    )
+
+
 def _extend_sign(op: Operation) -> str:
     iw = op.inputs[0]
+    ow = op.outputs[0]
+    if ow != OperandType.bits(ow):
+        # Extend only up to the IR width. Upper padding bits must stay zero.
+        sign = f"({_mask(iw)} ^ ({_mask(iw)} >> 1))"
+        return f"return arg0 & {sign} ? arg0 | ({_mask(ow)} ^ {_mask(iw)}) : arg0;\n"
     t = _out_type(op)
     return f"""
 {t} val = arg0 & ((({t})1 << {iw}) - 1);
@@ -85,12 +140,16 @@ else
 
 def _extend_zero(op: Operation) -> str:
     iw = op.inputs[0]
+    if iw == OperandType.bits(iw):
+        return "return arg0;\n"
     t = _out_type(op)
     return f"return arg0 & ((({t})1 << {iw}) - 1);\n"
 
 
 def _extract_low(op: Operation) -> str:
     ow = op.outputs[0]
+    if ow != 1 and ow == OperandType.bits(ow):
+        return "return arg0;\n"
     t = _in_type(op)
     return f"return arg0 & ((({t})1 << {ow}) - 1);\n"
 
@@ -212,20 +271,21 @@ for _cls in (
     _include(_cls)
 
 
-Not._cpp_body = lambda self: "return ~arg0;\n"
-Neg._cpp_body = lambda self: "return -arg0;\n"
-Add._cpp_body = lambda self: "return arg0 + arg1;\n"
-Sub._cpp_body = lambda self: "return arg0 - arg1;\n"
-Mul._cpp_body = lambda self: "return arg0 * arg1;\n"
+Not._cpp_body = lambda self: (
+    "return !arg0;\n" if self.inputs[0] == 1 else _result(self, "~arg0")
+)
+Neg._cpp_body = lambda self: _result(self, "-arg0")
+Add._cpp_body = lambda self: _result(self, "arg0 + arg1")
+Sub._cpp_body = lambda self: _result(self, "arg0 - arg1")
+Mul._cpp_body = lambda self: _result(self, f"{_unsigned_arg(self.inputs[0])} * arg1")
 And._cpp_body = lambda self: "return arg0 & arg1;\n"
 Orr._cpp_body = lambda self: "return arg0 | arg1;\n"
 Xor._cpp_body = lambda self: "return arg0 ^ arg1;\n"
 
-Lsl._cpp_body = lambda self: "return arg0 << arg1;\n"
-Lsr._cpp_body = lambda self: "return arg0 >> arg1;\n"
-Asr._cpp_body = (
-    lambda self: f"return ({_in_type(self)})(({_signed(self)})arg0 >> arg1);\n"
-)
+Lsl._cpp_body = _lsl
+Lsr._cpp_body = _lsr
+Asr._cpp_body = _asr
+Ror._cpp_body = _ror
 Eq._cpp_body = lambda self: "return (arg0 == arg1) ? 1 : 0;\n"
 Ne._cpp_body = lambda self: "return (arg0 != arg1) ? 1 : 0;\n"
 Slt._cpp_body = (

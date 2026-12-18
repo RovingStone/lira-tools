@@ -21,7 +21,7 @@ void Interpreter::execute(const Instruction &insn) {
 }
 {%- for func in funcs.values() %}
 
-void Interpreter::{{ func.name }}({{ func.signature }}) {
+{{ func.ret }} Interpreter::{{ func.name }}({{ func.signature }}) {
 {{ func.body }}
 }
 {%- endfor %}

@@ -103,3 +103,15 @@ def test_render_nodes_joins():
     nodes = [Const(Variable("_t1", 32), "1"), Output(Variable("_t1", 32))]
     assert render_nodes(nodes) == "uint32_t _t1 = 1;\nreturn _t1;"
     assert len(NodeImpl._impl) >= 8
+
+
+@pytest.mark.parametrize(
+    ("width", "value", "literal"),
+    [
+        (64, "18446744073709551615", "18446744073709551615ULL"),
+        (128, "0x10000000000000002", "(uint128_t{1ULL} << 64 | 2ULL)"),
+        (5, "-1", "31"),
+    ],
+)
+def test_wide_and_wrapped_const(width, value, literal):
+    assert render_nodes([Const(Variable("v", width), value)]).endswith(f"= {literal};")

@@ -11,5 +11,5 @@ add_library(base_ops STATIC ${CPP_OUT_DIR}/base_ops.cc)
 target_include_directories(base_ops PUBLIC ${CPP_OUT_DIR})
 target_compile_features(base_ops PUBLIC cxx_std_20)
 
-add_dependencies(base_ops gen-ir)
+add_dependencies(base_ops gen-base_ops)
 

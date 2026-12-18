@@ -29,6 +29,8 @@ set(LIRA_IR_DIR "${CMAKE_BINARY_DIR}/lira_ir"
 
 set(ARCH_SOURCE "" CACHE STRING
     "Architecture description source (Protea, ASL)")
+set(LIRA_IR_FILE "" CACHE FILEPATH
+    "Existing architecture YAML to use instead of running a converter")
 
 find_package(Python3 COMPONENTS Interpreter REQUIRED)
 
@@ -37,8 +39,13 @@ get_filename_component(LIRA_PYTHON_ROOT "${LIRA_PYTHON_DIR}" DIRECTORY)
 set(GENERATOR_ENV
   ${CMAKE_COMMAND} -E env "PYTHONPATH=${CMAKE_SOURCE_DIR}:${LIRA_PYTHON_ROOT}")
 
-if(ARCH_SOURCE STREQUAL "")
-  message(FATAL_ERROR "ARCH_SOURCE is required (e.g. -DARCH_SOURCE=Protea)")
+if(LIRA_IR_FILE)
+  if(NOT EXISTS "${LIRA_IR_FILE}" OR IS_DIRECTORY "${LIRA_IR_FILE}")
+    message(FATAL_ERROR "LIRA_IR_FILE must be an existing YAML file: ${LIRA_IR_FILE}")
+  endif()
+  add_custom_target(gen-ir DEPENDS "${LIRA_IR_FILE}")
+elseif(ARCH_SOURCE STREQUAL "")
+  message(FATAL_ERROR "Set ARCH_SOURCE (e.g. Protea) or LIRA_IR_FILE")
 elseif(ARCH_SOURCE STREQUAL "Protea")
   include(cmake/fetch_protea.cmake)
   add_subdirectory(utils/protea2lira)

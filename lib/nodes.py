@@ -1,6 +1,7 @@
 # lib/nodes.py
 # Data-flow nodes produced by the semantic builder
 
+from dataclasses import dataclass
 from typing import Callable, Dict, List, Optional
 
 from lira.arch import Operation
@@ -92,9 +93,17 @@ class EnvCall:
         self.out: Optional[Variable] = out
 
 
+@dataclass
+class SnippetCall:
+    name: str
+    inputs: List[Variable]
+    outputs: List[Variable]
+
+
 class Output:
-    def __init__(self, value: Variable):
-        self.value: Variable = value
+    def __init__(self, *values: Variable, slot: int = 0):
+        self.slot = slot
+        self.values = values
 
 
 class DynConst:

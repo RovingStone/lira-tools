@@ -25,6 +25,7 @@ from lib.nodes import (
     Op,
     Output,
     Raw,
+    SnippetCall,
     ReadReg,
     WriteReg,
 )
@@ -39,15 +40,14 @@ class CodeBuilder:
         index: ArchIndex,
         interfaces: InterfacesRegistry,
         reg_files: RegFileRegistry,
-        inputs: Optional[List[Variable]] = None,
+        inputs: Optional[List[Variable] | Dict[int, Variable]] = None,
         insn: Optional[ArchInstruction] = None,
     ):
         self.index: ArchIndex = index
-        self.inputs: List[Variable] = inputs or []
+        self.inputs = inputs if inputs is not None else []
         self.interfaces = interfaces
         self.reg_files = reg_files
         self._vars: Dict[str, Variable] = {}
-        self.ret: Optional[Variable] = None
         self._read_count = 0
         self._write_count = 0
 
@@ -82,9 +82,13 @@ class CodeBuilder:
         out = stmt.outputs[0]
         var = self.variable(out, stmt.outputs_types[0])
         idx = int(stmt.specifier)
-        if idx >= len(self.inputs):
-            raise ValueError(f"input {idx} is not bound to a parameter")
-        return Input(var, self.inputs[idx])
+        if idx < 0:
+            raise ValueError(f"negative input slot {idx}")
+        try:
+            source = self.inputs[idx]
+        except (IndexError, KeyError) as exc:
+            raise ValueError(f"input {idx} is not bound to a parameter") from exc
+        return Input(var, source)
 
     def process_const(self, stmt: StmtConst) -> Const:
         out = stmt.outputs[0]
@@ -98,10 +102,17 @@ class CodeBuilder:
         op = self.index.op[stmt.specifier]
         return Op(var, op, inputs)
 
+    def process_snippet(self, stmt: Statement) -> SnippetCall:
+        inputs = [self.resolve_var(name) for name in stmt.inputs]
+        outputs = [
+            self.variable(name, width)
+            for name, width in zip(stmt.outputs, stmt.outputs_types, strict=True)
+        ]
+        return SnippetCall(stmt.specifier, inputs, outputs)
+
     def process_output(self, stmt: StmtOutput) -> Output:
-        val = self.resolve_var(stmt.inputs[0])
-        self.ret = val
-        return Output(val)
+        slot = 0 if stmt.specifier in ("", "_") else int(stmt.specifier)
+        return Output(*(self.resolve_var(name) for name in stmt.inputs), slot=slot)
 
     def process_dyn_const(self, stmt: StmtDynConst) -> DynConst:
         out = stmt.outputs[0]

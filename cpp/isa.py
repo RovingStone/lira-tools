@@ -1,12 +1,12 @@
 # cpp/isa.py
 # C++ ISA naming conventions and the ISA header emitter.
 
+from itertools import zip_longest
 from pathlib import Path
 from typing import Dict
 
-from lib.nodes import EnvCall
-
 from cpp.emitter import BaseEmitter
+from cpp.types import OperandType
 
 
 class IsaEmitter(BaseEmitter):
@@ -19,25 +19,28 @@ class IsaEmitter(BaseEmitter):
     def operand(index: int) -> str:
         return f"{IsaEmitter.M_INSN}.operand{index}"
 
-    @staticmethod
-    def _terminators(insts) -> set:
-        terminators = set()
-        for inst in insts:
-            for node in inst.sem:
-                if isinstance(node, EnvCall) and node.interface.is_terminator:
-                    terminators.add(inst.name)
-                    break
-        return terminators
-
     def artifacts(self) -> Dict[Path, str]:
-        num_operands = max(
-            (len(inst.operands) for inst in self._driver.insts), default=0
-        )
+        arch = self._driver.arch
+        insts = arch.instructions
+        slots = zip_longest(*(inst.operand_sizes for inst in insts), fillvalue=0)
+        operand_types = [OperandType.gen(max(32, max(slot))) for slot in slots]
+        terminator_envs = {
+            env.name for env in self._driver.interfaces if env.is_terminator
+        }
+        terminators = {
+            inst.name
+            for inst in insts
+            if any(
+                stmt.kind == "env" and stmt.specifier in terminator_envs
+                for stmt in self._driver.index.snippet[inst.semantic].seq
+            )
+        }
         return {
             Path("isa.hh"): self._templates.render(
                 name=Path("isa.hh.jinja"),
-                insts=self._driver.insts,
-                num_operands=num_operands,
-                terminators=self._terminators(self._driver.insts),
+                insts=insts,
+                operand_types=operand_types,
+                addr_type=OperandType.gen(max(32, arch.pc.width.lanes_base)),
+                terminators=terminators,
             )
         }
